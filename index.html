@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<!-- JavaScript (ES module) | index.html | browser with WebGL2 | desktop keyboard + mouse, Three.js 0.188.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fountain Town</title>
+<meta name="claude:search" content="Fountain Town is a small first-person 3D walking game. You explore a low-poly town square with a fountain in the middle, houses, trees, lamps and benches, using keyboard and mouse.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#8fc7ee;font-family:system-ui,sans-serif}
+  canvas{display:block;touch-action:none}
+  #menu{z-index:2;position:fixed;inset:0;display:flex;overflow:auto;background:#10202b99;color:#fff;text-align:center}
+  #menu[hidden]{display:none}
+  #menu.title{background:linear-gradient(#1c3a52,#0b151e)}
+  #menu>div{margin:auto;padding:12px 24px;max-width:420px;line-height:1.5}
+  #menu h1{margin:4px 0}
+  button{font:600 18px system-ui;padding:10px 28px;border:0;border-radius:8px;background:#ffd45e;color:#222;cursor:pointer}
+  input[type=text]{font:16px system-ui;padding:7px;border-radius:6px;border:0;margin:3px;width:200px}
+  .panel{position:fixed;background:#10202be6;color:#fff;border-radius:10px;padding:12px;font-size:14px}
+  .panel[hidden]{display:none}
+  .panel button{font-size:13px;padding:4px 10px;margin:2px 0 2px 6px}
+  #inventory{right:12px;top:12px;width:270px;max-height:90vh;overflow:auto}
+  #inventory canvas{width:100%;height:220px}
+  #players{left:12px;top:12px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .tabs button{background:#ffffff22;color:#fff;font-size:14px;padding:6px 14px;margin:0 2px}
+  .tabs button[aria-selected=true]{background:#ffd45e;color:#222}
+  #settings{text-align:left;max-height:55vh;overflow:auto;width:320px;margin:auto}
+  #settings label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0}
+  #settings select{max-width:170px}
+  #settings h3{margin:12px 0 4px;font-size:15px;color:#ffd45e}
+  [data-page][hidden]{display:none}
+  .list{text-align:left;max-height:40vh;overflow:auto;width:320px;margin:auto}
+  .list button{font-size:13px;padding:4px 10px;margin:2px 0}
+  input[type=number]{width:70px}
+  #hint{position:fixed;left:12px;bottom:10px;color:#fff;text-shadow:0 1px 3px #000;font-size:13px}
+</style>
+</head>
+<body>
+<div id="menu" class="title"><div>
+  <h1>Fountain Town</h1>
+  <p><input id="name" type="text" maxlength="16" placeholder="Your name"></p>
+  <p class="tabs"><button type="button" data-tab="home" aria-selected="true">Play</button><button type="button" data-tab="servers" aria-selected="false">Servers</button><button type="button" data-tab="host" aria-selected="false">Host</button><button type="button" data-tab="settings" aria-selected="false">Settings</button></p>
+  <p id="status" role="status"></p>
+  <div data-page="home">
+  <p>WASD to walk · Shift to sprint · Space to jump<br>Mouse to look · Esc for this menu<br>If the mouse isn't captured, hold the button and drag.</p>
+  <button id="play">Play</button> <button type="button" id="leave">Leave server</button>
+  </div>
+  <div data-page="servers" hidden>
+  <div id="server_list" class="list">Looking for servers…</div>
+  <p><button type="button" id="refresh">Refresh</button></p>
+  </div>
+  <div data-page="host" hidden>
+  <p><input id="server_name" type="text" maxlength="24" placeholder="Server name"></p>
+  <p><label>Max players (2–101) <input id="server_max" type="number" min="2" max="101" value="16"></label></p>
+  <p>Your computer runs the server. It closes when you leave.</p>
+  <button type="button" id="create">Create server</button>
+  </div>
+  <div data-page="settings" id="settings" hidden>
+    <h3>Controls</h3>
+    <label>Mouse sensitivity <input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label>
+    <label>Invert mouse up/down <input id="invert_y" type="checkbox"></label>
+    <h3>Voice</h3>
+    <label>Microphone <select id="mic_device"><option value="">Default</option></select></label>
+    <label>Others' voice volume <input id="voice_level" type="range" min="0" max="1" step="0.05"></label>
+    <label>Push to talk (hold V) <input id="push_to_talk" type="checkbox"></label>
+    <h3>Video</h3>
+    <label>Field of view <input id="fov" type="range" min="60" max="100" step="1"></label>
+    <label>Shadows <input id="shadows" type="checkbox"></label>
+    <label>Name tags <input id="name_tags" type="checkbox"></label>
+    <p><button type="button" id="reset_settings">Reset to defaults</button></p>
+  </div>
+</div></div>
+<div id="players" class="panel" hidden></div>
+<div id="inventory" class="panel" hidden></div>
+<div id="hint"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+const config = {
+  walk_speed: 4.5, sprint_speed: 8, jump_speed: 5, gravity: 14,
+  eye_height: 1.65, radius: 0.35, look_sensitivity: 0.0022,
+  town_half_size: 34, fountain_radius: 4.2,
+  voice_full_distance: 2, voice_silent_distance: 24,
+  max_players: 101, max_voice_links: 12, send_interval_ms: 66, coin_respawn_s: 20, flex_seconds: 4
+};
+
+const items = [
+  { id: 'shades', name: 'Shades', cost: 3, slot: 'face' },
+  { id: 'cap', name: 'Red cap', cost: 5, slot: 'head' },
+  { id: 'chain', name: 'Gold chain', cost: 8, slot: 'neck' },
+  { id: 'tophat', name: 'Top hat', cost: 12, slot: 'head' },
+  { id: 'wings', name: 'Wings', cost: 18, slot: 'back' },
+  { id: 'crown', name: 'Crown', cost: 25, slot: 'head' }
+];
+const shirt_colors = [0xd0704a, 0x4a7bd0, 0x6aa84f, 0x8e5bb5, 0xd4a72c, 0x3fa7a0, 0xc2517a, 0x777f8c];
+const item_by_id = new Map(items.map(item => [item.id, item]));
+
+// Y is up, right-handed, metres, radians. Yaw 0 faces -Z.
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fc7ee);
+scene.fog = new THREE.Fog(0x8fc7ee, 45, 120);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 300);
+camera.rotation.order = 'YXZ';
+
+scene.add(new THREE.HemisphereLight(0xdff1ff, 0x6b7f4a, 1.6));
+const sun = new THREE.DirectionalLight(0xfff1cf, 2);
+sun.position.set(25, 40, 15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, far: 120 });
+scene.add(sun);
+
+// ---- world ----
+const box_colliders = [];     // { min_x, max_x, min_z, max_z }
+const circle_colliders = [];  // { x, z, r }
+const materials = new Map();
+function material(color) {
+  if (!materials.has(color)) materials.set(color, new THREE.MeshLambertMaterial({ color }));
+  return materials.get(color);
+}
+function add_mesh(geometry, color, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material(color));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cylinder = (rt, rb, h, seg = 20) => new THREE.CylinderGeometry(rt, rb, h, seg);
+function flat(geometry, color, y) {
+  const mesh = add_mesh(geometry, color, 0, y, 0);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.castShadow = false;
+  return mesh;
+}
+
+flat(new THREE.PlaneGeometry(300, 300), 0x7fae54, 0);
+flat(new THREE.PlaneGeometry(7, 70), 0xb7a98c, 0.01);
+flat(new THREE.PlaneGeometry(70, 7), 0xb7a98c, 0.02);
+flat(new THREE.CircleGeometry(12, 48), 0xc9bda3, 0.03);
+
+// fountain
+const stone = 0xb9bcc2, water = 0x3fa9d8;
+const basin = add_mesh(new THREE.CylinderGeometry(config.fountain_radius, config.fountain_radius, 0.8, 32, 1, true), stone, 0, 0.4, 0);
+basin.material = new THREE.MeshLambertMaterial({ color: stone, side: THREE.DoubleSide });
+const rim = add_mesh(new THREE.TorusGeometry(config.fountain_radius, 0.22, 8, 40), stone, 0, 0.8, 0);
+rim.rotation.x = Math.PI / 2;
+add_mesh(cylinder(4.1, 4.1, 0.1, 32), water, 0, 0.6, 0);
+add_mesh(cylinder(0.45, 0.6, 2.2), stone, 0, 1.3, 0);
+add_mesh(cylinder(1.5, 0.6, 0.45), stone, 0, 2.4, 0);
+add_mesh(cylinder(1.35, 1.35, 0.06), water, 0, 2.65, 0);
+add_mesh(cylinder(0.18, 0.25, 0.9), stone, 0, 3.05, 0);
+circle_colliders.push({ x: 0, z: 0, r: config.fountain_radius + 0.22 });
+
+const drop_count = 500;
+const drop_positions = new Float32Array(drop_count * 3);
+const drops = new THREE.Points(
+  new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(drop_positions, 3)),
+  new THREE.PointsMaterial({ color: 0xe4f7ff, size: 0.09 }));
+drops.frustumCulled = false;
+scene.add(drops);
+function update_water(time) {
+  for (let i = 0; i < drop_count; i++) {
+    const t = (time * 0.8 + i / drop_count * 7.31) % 1;
+    const angle = i * 2.39996;
+    const reach = 0.2 + t * (1.6 + (i % 5) * 0.12);
+    drop_positions.set([Math.cos(angle) * reach, 3.5 + 3.2 * t - 6.1 * t * t, Math.sin(angle) * reach], i * 3);
+  }
+  drops.geometry.attributes.position.needsUpdate = true;
+}
+
+// houses: front door faces local +Z
+function add_house(x, z, facing, wall_color, roof_color, width, height) {
+  const house = new THREE.Group();
+  house.position.set(x, 0, z);
+  house.rotation.y = facing;
+  scene.add(house);
+  const depth = 6;
+  add_mesh(box(width, height, depth), wall_color, 0, height / 2, 0, house);
+  const roof = add_mesh(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4), roof_color, 0, height + 1.2, 0, house);
+  roof.geometry.rotateY(Math.PI / 4);
+  roof.scale.set(width + 0.8, 2.4, depth + 0.8);
+  add_mesh(box(1.2, 2.2, 0.12), 0x6e4426, 0, 1.1, depth / 2 + 0.02, house);
+  for (const side of [-1, 1])
+    add_mesh(box(1.1, 1, 0.12), 0x35556e, side * width * 0.3, 1.7, depth / 2 + 0.02, house);
+  if (height > 4)
+    for (const side of [-1, 0, 1])
+      add_mesh(box(0.9, 0.9, 0.12), 0x35556e, side * width * 0.3, 3.9, depth / 2 + 0.02, house);
+  const sideways = Math.abs(Math.sin(facing)) > 0.5;
+  const half_x = (sideways ? depth : width) / 2, half_z = (sideways ? width : depth) / 2;
+  box_colliders.push({ min_x: x - half_x, max_x: x + half_x, min_z: z - half_z, max_z: z + half_z });
+}
+const walls = [0xf2d7a6, 0xe8a598, 0xbfd8c2, 0xf4efe2, 0xb9c6e4, 0xf0c36d];
+const roofs = [0xa4483b, 0x4d5a73, 0x7a5236];
+[-22, -12, 12, 22].forEach((offset, i) => {
+  add_house(offset, -18, 0, walls[i % 6], roofs[i % 3], 7.5, i % 2 ? 5 : 3.6);
+  add_house(offset, 18, Math.PI, walls[(i + 2) % 6], roofs[(i + 1) % 3], 7.5, i % 2 ? 3.6 : 5);
+});
+for (const z of [-9, 9]) {
+  add_house(-24, z, Math.PI / 2, walls[z < 0 ? 4 : 5], roofs[2], 7, 4.4);
+  add_house(24, z, -Math.PI / 2, walls[z < 0 ? 1 : 2], roofs[0], 7, 4.4);
+}
+
+function add_tree(x, z) {
+  add_mesh(cylinder(0.22, 0.3, 2, 8), 0x7a5236, x, 1, z);
+  add_mesh(new THREE.IcosahedronGeometry(1.5, 0), 0x4f8f3f, x, 3, z);
+  circle_colliders.push({ x, z, r: 0.35 });
+}
+for (const [x, z] of [[-13,-9],[13,-9],[-13,9],[13,9],[-30,-27],[30,-27],[-30,27],[30,27],[-7,-29],[7,29],[-31,6],[31,-6]]) add_tree(x, z);
+
+for (const [x, z] of [[-6.5,-10.5],[6.5,-10.5],[-6.5,10.5],[6.5,10.5]]) {
+  add_mesh(cylinder(0.08, 0.12, 3.4, 8), 0x2e3338, x, 1.7, z);
+  add_mesh(new THREE.SphereGeometry(0.28, 12, 8), 0xffe9a3, x, 3.55, z);
+  circle_colliders.push({ x, z, r: 0.15 });
+}
+
+for (const side of [-1, 1]) {
+  const x = side * 8.5;
+  add_mesh(box(0.6, 0.12, 2.4), 0x8a5a33, x, 0.5, 0);
+  add_mesh(box(0.12, 0.6, 2.4), 0x8a5a33, x + side * 0.3, 0.9, 0);
+  for (const z of [-1, 1]) add_mesh(box(0.5, 0.45, 0.12), 0x2e3338, x, 0.22, z);
+  box_colliders.push({ min_x: x - 0.4, max_x: x + 0.4, min_z: -1.2, max_z: 1.2 });
+}
+
+// boundary hedge
+const edge = config.town_half_size;
+for (const side of [-1, 1]) {
+  add_mesh(box(edge * 2 + 2, 2.2, 1), 0x3d7034, 0, 1.1, side * (edge + 0.5));
+  add_mesh(box(1, 2.2, edge * 2), 0x3d7034, side * (edge + 0.5), 1.1, 0);
+}
+
+// ---- player: the body is the source of truth, the camera only follows it ----
+const player = { position: new THREE.Vector3(0, 0, 11), yaw: 0, pitch: 0, velocity_y: 0 };
+
+function resolve_collisions(position) {
+  const r = config.radius;
+  for (const c of circle_colliders) {
+    const dx = position.x - c.x, dz = position.z - c.z;
+    const distance = Math.hypot(dx, dz), minimum = c.r + r;
+    if (distance < minimum && distance > 1e-6) {
+      position.x = c.x + dx / distance * minimum;
+      position.z = c.z + dz / distance * minimum;
+    }
+  }
+  for (const b of box_colliders) {
+    if (position.x <= b.min_x - r || position.x >= b.max_x + r || position.z <= b.min_z - r || position.z >= b.max_z + r) continue;
+    const pushes = [
+      ['x', b.min_x - r - position.x], ['x', b.max_x + r - position.x],
+      ['z', b.min_z - r - position.z], ['z', b.max_z + r - position.z]];
+    const [axis, amount] = pushes.reduce((a, c) => Math.abs(c[1]) < Math.abs(a[1]) ? c : a);
+    position[axis] += amount;
+  }
+  const limit = config.town_half_size - r;
+  position.x = THREE.MathUtils.clamp(position.x, -limit, limit);
+  position.z = THREE.MathUtils.clamp(position.z, -limit, limit);
+}
+
+// ---- input ----
+const keys = new Set();
+const menu = document.getElementById('menu');
+const status_line = document.getElementById('status');
+const canvas = renderer.domElement;
+let playing = false, dragging = false;
+
+function set_playing(value) {
+  playing = value;
+  menu.hidden = value;
+  if (value) menu.classList.remove('title');
+  if (!value && document.pointerLockElement) document.exitPointerLock();
+  keys.clear();
+  update_mic();
+  dragging = false;
+}
+async function capture_mouse() {
+  // refused capture is fine: drag-to-look still works
+  try { await canvas.requestPointerLock(); } catch {}
+}
+canvas.addEventListener('pointerdown', () => { dragging = true; if (playing && !inventory_open) capture_mouse(); });
+addEventListener('pointerup', () => dragging = false);
+addEventListener('blur', () => { keys.clear(); dragging = false; update_mic(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !inventory_open) set_playing(false); });
+addEventListener('mousemove', event => {
+  if (!playing || !(document.pointerLockElement || dragging)) return;
+  player.yaw -= event.movementX * config.look_sensitivity * settings.sensitivity;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - event.movementY * config.look_sensitivity * settings.sensitivity * (settings.invert_y ? -1 : 1), -1.5, 1.5);
+});
+addEventListener('keydown', event => {
+  if (event.code === 'Escape') { close_inventory(); set_playing(false); }
+  if (!playing) return;
+  if (event.code === 'KeyI' && !event.repeat) toggle_inventory();
+  if (event.code === 'KeyF' && !event.repeat) flex();
+  if (event.code === 'KeyM' && !event.repeat) toggle_mic();
+  if (event.code === 'Space') event.preventDefault();
+  keys.add(event.code);
+  if (event.code === 'KeyV') update_mic();
+});
+addEventListener('keyup', event => { keys.delete(event.code); if (event.code === 'KeyV') update_mic(); });
+
+function update_player(dt) {
+  const forward = keys.has('KeyW') - keys.has('KeyS');
+  const strafe = keys.has('KeyD') - keys.has('KeyA');
+  const length = Math.hypot(forward, strafe) || 1;
+  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? config.sprint_speed : config.walk_speed;
+  const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+  player.position.x += (-sin * forward + cos * strafe) / length * speed * dt;
+  player.position.z += (-cos * forward - sin * strafe) / length * speed * dt;
+  if (keys.has('Space') && player.position.y === 0) player.velocity_y = config.jump_speed;
+  player.velocity_y -= config.gravity * dt;
+  player.position.y = Math.max(0, player.position.y + player.velocity_y * dt);
+  if (player.position.y === 0) player.velocity_y = 0;
+  resolve_collisions(player.position);
+}
+
+// third person goes here later: offset the camera behind the body instead of at the eyes
+function update_camera() {
+  camera.position.set(player.position.x, player.position.y + config.eye_height, player.position.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / Math.max(innerHeight, 1);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// keep position across page updates
+window.claude?.hot?.snapshot(() => ({ x: player.position.x, z: player.position.z, yaw: player.yaw, pitch: player.pitch }));
+function restore(data) {
+  if (!data || !Number.isFinite(data.x)) return;
+  player.position.set(data.x, 0, data.z);
+  player.yaw = data.yaw;
+  player.pitch = data.pitch;
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready(restore); else restore(window.claude?.hot?.data);
+
+// ---- profile and inventory (stored in this browser, so a player can edit it) ----
+const name_input = document.getElementById('name');
+const clean_name = text => (typeof text === 'string' ? text.trim().slice(0, 16) : '') || 'Player';
+const profile = { name: '', coins: 0, owned: [], equipped: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem('fountain_town_profile'));
+  if (saved) {
+    profile.name = typeof saved.name === 'string' ? saved.name.slice(0, 16) : '';
+    if (Number.isSafeInteger(saved.coins) && saved.coins >= 0) profile.coins = saved.coins;
+    if (Array.isArray(saved.owned)) profile.owned = items.map(i => i.id).filter(id => saved.owned.includes(id));
+    profile.equipped = valid_outfit(saved.equipped).filter(id => profile.owned.includes(id));
+  }
+} catch {}
+name_input.value = profile.name;
+function save_profile() {
+  try { localStorage.setItem('fountain_town_profile', JSON.stringify(profile)); } catch {}
+}
+// known ids only, one per slot
+function valid_outfit(list) {
+  const slots = new Map();
+  if (Array.isArray(list)) for (const id of list.slice(0, 16)) if (item_by_id.has(id)) slots.set(item_by_id.get(id).slot, id);
+  return [...slots.values()];
+}
+
+// ---- avatars: faces -Z, feet at y = 0 ----
+function build_item(id, parent) {
+  const gold = 0xf5c542;
+  if (id === 'shades') add_mesh(box(0.42, 0.09, 0.06), 0x111111, 0, 1.62, -0.25, parent);
+  if (id === 'cap') {
+    add_mesh(cylinder(0.27, 0.27, 0.16), 0xc0392b, 0, 1.85, 0, parent);
+    add_mesh(box(0.3, 0.04, 0.25), 0xc0392b, 0, 1.79, -0.33, parent);
+  }
+  if (id === 'tophat') {
+    add_mesh(cylinder(0.36, 0.36, 0.05), 0x161616, 0, 1.82, 0, parent);
+    add_mesh(cylinder(0.23, 0.23, 0.45), 0x161616, 0, 2.06, 0, parent);
+  }
+  if (id === 'crown') {
+    add_mesh(cylinder(0.25, 0.25, 0.12), gold, 0, 1.85, 0, parent);
+    for (let i = 0; i < 6; i++)
+      add_mesh(new THREE.ConeGeometry(0.06, 0.16, 6), gold, Math.cos(i * Math.PI / 3) * 0.2, 1.98, Math.sin(i * Math.PI / 3) * 0.2, parent);
+  }
+  if (id === 'chain') {
+    const chain = add_mesh(new THREE.TorusGeometry(0.23, 0.035, 8, 28), gold, 0, 1.26, -0.11, parent);
+    chain.rotation.x = -1.1;
+  }
+  if (id === 'wings') for (const side of [-1, 1]) {
+    const wing = add_mesh(box(0.75, 0.55, 0.04), 0xf4f7ff, side * 0.55, 1.2, 0.36, parent);
+    wing.rotation.z = side * 0.35;
+  }
+}
+function make_avatar(color) {
+  const root = new THREE.Group();
+  const skin = 0xe0ac82, trousers = 0x3b4a63;
+  const capsule = (radius, length) => new THREE.CapsuleGeometry(radius, length, 6, 14);
+  const ball = radius => new THREE.SphereGeometry(radius, 16, 12);
+  add_mesh(capsule(0.27, 0.34), color, 0, 1.03, 0, root);
+  add_mesh(ball(0.27), skin, 0, 1.6, 0, root);
+  for (const side of [-1, 1]) add_mesh(ball(0.035), 0x222222, side * 0.09, 1.63, -0.255, root);
+  // limbs hang from a pivot so they can swing
+  const limbs = [];
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.13, 0.75, 0);
+    add_mesh(capsule(0.11, 0.42), trousers, 0, -0.34, 0, leg);
+    add_mesh(ball(0.13), 0x2a2a2a, 0, -0.63, -0.05, leg);
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.33, 1.27, 0);
+    arm.rotation.z = side * 0.18;
+    add_mesh(capsule(0.085, 0.36), color, 0, -0.22, 0, arm);
+    add_mesh(ball(0.095), skin, 0, -0.51, 0, arm);
+    root.add(leg, arm);
+    limbs.push({ group: leg, direction: side }, { group: arm, direction: -side });
+  }
+  const outfit = new THREE.Group();
+  root.add(outfit);
+  return { root, outfit, limbs, stride: 0, worn: '' };
+}
+// speed in metres per second
+function animate_walk(avatar, speed, dt) {
+  avatar.stride += speed * dt * 2.4;
+  const swing = Math.sin(avatar.stride) * Math.min(speed / 4, 1) * 0.7;
+  for (const limb of avatar.limbs) limb.group.rotation.x = swing * limb.direction;
+}
+function dress(avatar, ids) {
+  if (avatar.worn === ids.join()) return;
+  avatar.worn = ids.join();
+  avatar.outfit.traverse(node => node.geometry?.dispose());
+  avatar.outfit.clear();
+  for (const id of ids) build_item(id, avatar.outfit);
+}
+function make_label() {
+  const surface = document.createElement('canvas');
+  surface.width = 512; surface.height = 96;
+  const texture = new THREE.CanvasTexture(surface);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+  sprite.scale.set(2.4, 0.45, 1);
+  sprite.position.y = 2.55;
+  return { sprite, surface, texture, text: '' };
+}
+function set_label(label, text, flexing) {
+  const key = text + flexing;
+  if (label.text === key) return;
+  label.text = key;
+  const g = label.surface.getContext('2d');
+  g.clearRect(0, 0, 512, 96);
+  g.fillStyle = flexing ? '#f5c542' : '#10202bcc';
+  g.fillRect(0, 12, 512, 72);
+  g.fillStyle = flexing ? '#222' : '#fff';
+  g.font = '600 36px system-ui';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 256, 48, 500);
+  label.texture.needsUpdate = true;
+}
+
+// ---- coins ----
+const coin_spots = [[0,7],[7,0],[-7,0],[0,-7],[0,26],[0,-26],[26,0],[-26,0],[17,11],[-17,11],[17,-11],[-17,-11],[30,18],[-30,18],[30,-18],[-30,-18],[11,29],[-11,29],[11,-29],[-11,-29]];
+const coins = coin_spots.map(([x, z]) => {
+  const mesh = add_mesh(cylinder(0.3, 0.3, 0.07), 0xf5c542, x, 0.8, z);
+  mesh.rotation.x = Math.PI / 2;
+  return { mesh, ready_at: 0 };
+});
+function update_coins(seconds) {
+  for (const coin of coins) {
+    coin.mesh.visible = seconds >= coin.ready_at;
+    coin.mesh.rotation.z = seconds * 2;
+    if (!playing || !coin.mesh.visible) continue;
+    if (Math.hypot(coin.mesh.position.x - player.position.x, coin.mesh.position.z - player.position.z) < 0.8) {
+      coin.ready_at = seconds + config.coin_respawn_s;
+      profile.coins++;
+      save_profile();
+      update_hud();
+      if (inventory_open) draw_inventory();
+    }
+  }
+}
+
+// ---- inventory panel with a turning preview of your character ----
+const inventory = document.getElementById('inventory');
+let inventory_open = false, preview = null;
+function ensure_preview() {
+  if (preview) return;
+  const view = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  view.setSize(270, 220, false);
+  const stage = new THREE.Scene();
+  stage.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2.5));
+  const avatar = make_avatar(0x4a7bd0);
+  stage.add(avatar.root);
+  const eye = new THREE.PerspectiveCamera(40, 270 / 220, 0.1, 20);
+  eye.position.set(0, 1.6, -3.6);
+  eye.lookAt(0, 1.15, 0);
+  preview = { view, stage, avatar, eye };
+}
+function draw_inventory() {
+  ensure_preview();
+  dress(preview.avatar, profile.equipped);
+  const title = document.createElement('div');
+  title.textContent = `Inventory · ${profile.coins} coins`;
+  const rows = items.map(item => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const label = document.createElement('span');
+    const owned = profile.owned.includes(item.id), worn = profile.equipped.includes(item.id);
+    label.textContent = owned ? item.name : `${item.name} (${item.cost})`;
+    const button = document.createElement('button');
+    button.textContent = worn ? 'Take off' : owned ? 'Wear' : 'Unlock';
+    button.disabled = !owned && profile.coins < item.cost;
+    button.addEventListener('click', () => use_item(item.id));
+    row.append(label, button);
+    return row;
+  });
+  inventory.replaceChildren(title, preview.view.domElement, ...rows);
+}
+function use_item(id) {
+  const item = item_by_id.get(id);
+  if (!profile.owned.includes(id)) {
+    if (profile.coins < item.cost) return;
+    profile.coins -= item.cost;
+    profile.owned.push(id);
+  }
+  profile.equipped = profile.equipped.includes(id)
+    ? profile.equipped.filter(other => other !== id)
+    : valid_outfit([...profile.equipped, id]);
+  save_profile();
+  update_hud();
+  draw_inventory();
+}
+function close_inventory() {
+  inventory_open = false;
+  inventory.hidden = true;
+}
+function toggle_inventory() {
+  if (inventory_open) { close_inventory(); capture_mouse(); return; }
+  inventory_open = true;
+  inventory.hidden = false;
+  keys.clear();
+  update_mic();
+  draw_inventory();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// ---- multiplayer ----
+// The host relays positions and names (star). Voice is direct, only between nearby players.
+const players_panel = document.getElementById('players');
+const peers = new Map(); // slot number -> remote player
+const links = new Map(); // host only: slot number -> data link
+const net = { peer: null, hosting: false, host_link: null, slot: 0, max: 0, server_name: '', next_slot: 1,
+  last_snapshot: 0, last_send: 0, roster_key: '' };
+let flex_until = 0, mic = null, mic_on = true, audio = null, voice_note = '';
+
+function update_hud() {
+  document.getElementById('leave').hidden = !net.peer;
+  const voice = !net.peer ? 'solo' : !mic ? 'no microphone' : !mic_on ? 'mic muted (M)' : settings.push_to_talk ? 'hold V to talk' : 'mic ON (M)';
+  const server = net.server_name ? ` · ${net.server_name} ${peers.size + 1}/${net.max}` : '';
+  document.getElementById('hint').textContent =
+    `Coins ${profile.coins} · I: inventory · F: flex · Esc: menu · ${voice}${server}${voice_note ? ' · ' + voice_note : ''}`;
+}
+const note = text => { voice_note = text; update_hud(); status_line.textContent = text; };
+function flex() {
+  if (profile.equipped.length) flex_until = performance.now() + config.flex_seconds * 1000;
+  note(profile.equipped.length ? 'flexing!' : 'wear something first');
+}
+function toggle_mic() {
+  mic_on = !mic_on;
+  update_mic();
+  update_hud();
+}
+// 1 when close, fading smoothly to 0 at voice_silent_distance
+function voice_volume(distance) {
+  const span = config.voice_silent_distance - config.voice_full_distance;
+  const t = THREE.MathUtils.clamp((config.voice_silent_distance - distance) / span, 0, 1);
+  return t * t;
+}
+const new_peer = id => id ? new window.Peer(id, window.PEER_OPTIONS ?? {}) : new window.Peer(window.PEER_OPTIONS ?? {});
+
+// ---- players ----
+function add_player(slot, info) {
+  let remote = peers.get(slot);
+  if (!remote) {
+    const avatar = make_avatar(shirt_colors[slot % shirt_colors.length]), label = make_label();
+    avatar.root.add(label.sprite);
+    avatar.root.visible = false;
+    scene.add(avatar.root);
+    remote = { slot, avatar, label, target: new THREE.Vector3(), yaw: 0, seen: false, flexing: false,
+      muted: false, call: null, gain: null, sink: null, last_seen: performance.now() };
+    peers.set(slot, remote);
+  }
+  remote.peer_id = typeof info.peer_id === 'string' ? info.peer_id : '';
+  remote.name = clean_name(info.name);
+  remote.has_mic = info.has_mic === true;
+  dress(remote.avatar, valid_outfit(info.outfit));
+  return remote;
+}
+function move_player(remote, x, y, z, yaw, flexing) {
+  if (![x, y, z, yaw].every(Number.isFinite)) return;
+  const limit = config.town_half_size;
+  remote.target.set(THREE.MathUtils.clamp(x, -limit, limit), THREE.MathUtils.clamp(y, 0, 5), THREE.MathUtils.clamp(z, -limit, limit));
+  if (!remote.seen) remote.avatar.root.position.copy(remote.target);
+  remote.seen = remote.avatar.root.visible = true;
+  remote.yaw = yaw;
+  remote.flexing = flexing === true || flexing === 1;
+  remote.last_seen = performance.now();
+}
+function remove_player(slot) {
+  const remote = peers.get(slot);
+  if (!remote) return;
+  end_voice(remote);
+  peers.delete(slot);
+  remote.avatar.root.traverse(node => node.geometry?.dispose());
+  remote.label.texture.dispose();
+  remote.label.sprite.material.dispose();
+  scene.remove(remote.avatar.root);
+}
+const me = () => ({ name: profile.name || 'Player', outfit: profile.equipped, has_mic: !!mic });
+const who = (slot, info) => ({ type: 'who', slot, peer_id: info.peer_id, name: info.name, outfit: info.outfit, has_mic: info.has_mic });
+const info_key = info => JSON.stringify([info.name, info.outfit, info.has_mic]);
+function broadcast(message, except) {
+  for (const [slot, link] of links) if (slot !== except && link.open) link.send(message);
+}
+
+// ---- hosting and joining ----
+async function prepare_voice() {
+  audio ??= new AudioContext();
+  mic ??= await open_mic();
+  update_mic();
+}
+async function host_server(server_name, max) {
+  if (net.peer) return false;
+  if (!window.Peer) { note('multiplayer library did not load'); return false; }
+  net.peer = {}; // blocks a second attempt while the microphone prompt is open
+  await prepare_voice();
+  const id = 'fountain-town-s-' + Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+  const peer = net.peer = new_peer(id);
+  net.hosting = true;
+  net.max = THREE.MathUtils.clamp(Math.round(max) || 16, 2, config.max_players);
+  net.server_name = server_name.trim().slice(0, 24) || `${profile.name || 'Player'}'s town`;
+  peer.on('open', () => { note('server is up'); open_directory(); });
+  peer.on('connection', accept_guest);
+  peer.on('call', answer_voice);
+  peer.on('error', error => note(`connection problem: ${error.type}`));
+  peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+  return true;
+}
+function accept_guest(link) {
+  let slot = null, key = '';
+  link.on('data', data => {
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'hello' && slot === null) {
+      if (links.size + 1 >= net.max) { link.send({ type: 'full' }); setTimeout(() => link.close(), 500); return; }
+      slot = net.next_slot++;
+      const remote = add_player(slot, { ...data, peer_id: link.peer });
+      key = info_key(data);
+      link.send({ type: 'welcome', slot, max: net.max, server_name: net.server_name });
+      link.send(who(0, { ...me(), peer_id: net.peer.id }));
+      for (const other of peers.values()) if (other !== remote)
+        link.send(who(other.slot, { ...other, outfit: other.avatar.worn.split(',').filter(Boolean) }));
+      links.set(slot, link);
+      broadcast(who(slot, { ...data, peer_id: link.peer }), slot);
+    }
+    if (data.type === 'move' && peers.has(slot)) {
+      move_player(peers.get(slot), data.x, data.y, data.z, data.yaw, data.flex);
+      if (info_key(data) !== key) {
+        key = info_key(data);
+        add_player(slot, { ...data, peer_id: link.peer });
+        broadcast(who(slot, { ...data, peer_id: link.peer }), slot);
+      }
+    }
+  });
+  link.on('close', () => drop_guest(slot));
+  link.on('error', () => drop_guest(slot));
+}
+function drop_guest(slot) {
+  if (!links.has(slot)) return;
+  links.get(slot).close();
+  links.delete(slot);
+  remove_player(slot);
+  broadcast({ type: 'left', slot });
+}
+async function join_server(id) {
+  if (net.peer) return false;
+  net.peer = {};
+  await prepare_voice();
+  const peer = net.peer = new_peer();
+  peer.on('open', () => {
+    const link = net.host_link = peer.connect(id);
+    link.on('open', () => { net.last_snapshot = performance.now(); link.send({ type: 'hello', ...me() }); });
+    link.on('data', from_host);
+    link.on('close', () => leave_server('the server closed'));
+  });
+  peer.on('call', answer_voice);
+  peer.on('error', error => leave_server(`could not connect: ${error.type}`));
+  return true;
+}
+function from_host(data) {
+  if (!data || typeof data !== 'object') return;
+  net.last_snapshot = performance.now();
+  if (data.type === 'welcome') {
+    net.slot = data.slot;
+    net.max = data.max;
+    net.server_name = String(data.server_name).slice(0, 24);
+    note('connected');
+  }
+  if (data.type === 'full') leave_server('that server is full');
+  if (data.type === 'who' && Number.isInteger(data.slot) && data.slot !== net.slot &&
+      (peers.has(data.slot) || peers.size < config.max_players - 1)) add_player(data.slot, data);
+  if (data.type === 'left') remove_player(data.slot);
+  if (data.type === 'snap' && Array.isArray(data.players))
+    for (const entry of data.players.slice(0, config.max_players)) {
+      if (!Array.isArray(entry) || entry[0] === net.slot) continue;
+      const remote = peers.get(entry[0]);
+      if (remote) move_player(remote, ...entry.slice(1));
+    }
+}
+function leave_server(reason) {
+  if (!net.peer) return;
+  const peer = net.peer;
+  net.peer = net.host_link = null;
+  net.server_name = '';
+  net.slot = 0;
+  for (const slot of [...peers.keys()]) remove_player(slot);
+  peer.destroy?.();
+  note(reason);
+  set_playing(false);
+  close_inventory();
+  menu.classList.add('title');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// ---- proximity voice ----
+function answer_voice(call) {
+  const remote = [...peers.values()].find(other => other.peer_id === call.peer);
+  const active = [...peers.values()].filter(other => other.call).length;
+  if (!remote || active >= config.max_voice_links + 4) { call.close(); return; }
+  end_voice(remote);
+  call.answer(mic ?? undefined);
+  attach_call(remote, call);
+}
+function attach_call(remote, call) {
+  remote.call = call;
+  call.on('stream', stream => {
+    if (remote.call !== call || remote.gain) return;
+    // Chrome only feeds a remote stream into Web Audio if a media element also holds it
+    remote.sink = new Audio();
+    remote.sink.muted = true;
+    remote.sink.srcObject = stream;
+    remote.gain = audio.createGain();
+    remote.gain.gain.value = 0;
+    audio.createMediaStreamSource(stream).connect(remote.gain).connect(audio.destination);
+    audio.resume();
+  });
+  call.on('close', () => { if (remote.call === call) end_voice(remote); });
+  call.on('error', () => { if (remote.call === call) end_voice(remote); });
+}
+function end_voice(remote) {
+  const call = remote.call;
+  remote.call = null;
+  call?.close();
+  remote.gain?.disconnect();
+  if (remote.sink) remote.sink.srcObject = null;
+  remote.gain = remote.sink = null;
+}
+const distance_to = remote => remote.avatar.root.position.distanceTo(player.position);
+function update_voice_links() {
+  if (!net.peer?.id) return;
+  const near = [...peers.values()].filter(r => r.seen).sort((a, b) => distance_to(a) - distance_to(b));
+  near.forEach((remote, rank) => {
+    const state = remote.call?.peerConnection?.connectionState;
+    const too_far = distance_to(remote) > config.voice_silent_distance + 4 || rank >= config.max_voice_links + 4;
+    if (remote.call && (too_far || state === 'failed' || state === 'closed')) end_voice(remote);
+    // exactly one side dials: the one with a microphone, or the smaller id when both have one
+    const dials = mic && (!remote.has_mic || net.peer.id < remote.peer_id);
+    if (!remote.call && dials && rank < config.max_voice_links && distance_to(remote) < config.voice_silent_distance)
+      attach_call(remote, net.peer.call(remote.peer_id, mic));
+  });
+}
+function draw_players() {
+  const near = [...peers.values()].sort((a, b) => distance_to(a) - distance_to(b)).slice(0, 12);
+  const key = near.map(r => `${r.slot}:${r.name}:${r.muted}`).sort().join('|');
+  if (key === net.roster_key) return;
+  net.roster_key = key;
+  players_panel.hidden = near.length === 0;
+  players_panel.replaceChildren(...near.map(remote => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const name = document.createElement('span');
+    name.textContent = remote.name;
+    const button = document.createElement('button');
+    button.textContent = remote.muted ? 'Unmute' : 'Mute';
+    button.addEventListener('click', () => { remote.muted = !remote.muted; draw_players(); });
+    row.append(name, button);
+    return row;
+  }));
+}
+
+// ---- server list: one browser holds a well-known id and keeps the listings ----
+const directory_id = 'fountain-town-directory-v1';
+const directory = { peer: null, link: null, holder: false, listings: new Map(), found: [] };
+function reset_directory() {
+  const peer = directory.peer;
+  directory.peer = directory.link = null;
+  directory.holder = false;
+  peer?.destroy();
+}
+function open_directory() {
+  if (directory.peer || !window.Peer) return;
+  const claim = directory.peer = new_peer(directory_id);
+  claim.on('open', () => { directory.holder = true; });
+  claim.on('connection', link => link.on('data', data => {
+    if (data?.type === 'announce') list_server(data.entry);
+    if (data?.type === 'list' && link.open) link.send({ type: 'servers', servers: current_listings() });
+  }));
+  claim.on('error', error => {
+    if (error.type !== 'unavailable-id' || directory.peer !== claim) return;
+    claim.destroy();
+    const client = directory.peer = new_peer();
+    client.on('open', () => {
+      const link = directory.link = client.connect(directory_id);
+      link.on('data', data => { if (data?.type === 'servers' && Array.isArray(data.servers)) show_servers(data.servers); });
+      link.on('close', reset_directory);
+      link.on('open', () => { if (browsing()) link.send({ type: 'list' }); });
+    });
+    client.on('error', reset_directory);
+  });
+}
+function valid_listing(entry) {
+  return entry && /^fountain-town-s-[a-z0-9]{8}$/.test(entry.id) && typeof entry.name === 'string' &&
+    Number.isInteger(entry.count) && Number.isInteger(entry.max) &&
+    entry.count >= 1 && entry.max >= 2 && entry.max <= config.max_players && entry.count <= entry.max;
+}
+function list_server(entry) {
+  if (!valid_listing(entry) || (directory.listings.size >= 200 && !directory.listings.has(entry.id))) return;
+  directory.listings.set(entry.id, { id: entry.id, name: entry.name.slice(0, 24), count: entry.count, max: entry.max, at: Date.now() });
+}
+function current_listings() {
+  for (const [id, entry] of directory.listings) if (Date.now() - entry.at > 10000) directory.listings.delete(id);
+  return [...directory.listings.values()];
+}
+function show_servers(servers) {
+  const found = servers.slice(0, 200).filter(valid_listing);
+  const key = JSON.stringify(found.map(s => [s.id, s.name, s.count, s.max]));
+  const list = document.getElementById('server_list');
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  if (!found.length) { list.textContent = 'No servers yet. Make one in the Host tab.'; return; }
+  list.replaceChildren(...found.map(server => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const label = document.createElement('span');
+    label.textContent = `${server.name.slice(0, 24)} (${server.count}/${server.max})`;
+    const button = document.createElement('button');
+    button.textContent = 'Join';
+    button.disabled = server.count >= server.max;
+    button.addEventListener('click', () => enter_game(() => join_server(server.id)));
+    row.append(label, button);
+    return row;
+  }));
+}
+function refresh_servers() {
+  open_directory();
+  if (directory.holder) show_servers(current_listings());
+  else if (directory.link?.open) directory.link.send({ type: 'list' });
+}
+const browsing = () => !menu.hidden && !document.querySelector('[data-page=servers]').hidden;
+setInterval(() => {
+  if (net.hosting && net.peer?.open) {
+    open_directory();
+    const entry = { id: net.peer.id, name: net.server_name, count: links.size + 1, max: net.max };
+    if (directory.holder) list_server(entry);
+    else if (directory.link?.open) directory.link.send({ type: 'announce', entry });
+  }
+  if (browsing()) refresh_servers();
+}, 2000);
+
+// timers, not the render loop, so a background tab keeps reporting
+setInterval(() => {
+  if (!net.peer) return;
+  const now = performance.now(), flexing = now < flex_until;
+  const round = value => Math.round(value * 100) / 100;
+  // big servers send less often to spare the host's upload
+  if (now - net.last_send >= (peers.size > 40 ? 200 : config.send_interval_ms)) {
+    net.last_send = now;
+    if (net.hosting) {
+      for (const [slot] of links) if (now - peers.get(slot).last_seen > 8000) drop_guest(slot);
+      const all = [[0, round(player.position.x), round(player.position.y), round(player.position.z), round(player.yaw), flexing ? 1 : 0]];
+      for (const r of peers.values()) if (r.seen)
+        all.push([r.slot, round(r.target.x), round(r.target.y), round(r.target.z), round(r.yaw), r.flexing ? 1 : 0]);
+      broadcast({ type: 'snap', players: all });
+      const mine = info_key(me());
+      if (mine !== net.my_key) { net.my_key = mine; broadcast(who(0, { ...me(), peer_id: net.peer.id })); }
+    } else if (net.host_link?.open) {
+      net.host_link.send({ type: 'move', x: round(player.position.x), y: round(player.position.y), z: round(player.position.z),
+        yaw: round(player.yaw), flex: flexing, ...me() });
+      if (now - net.last_snapshot > 8000) leave_server('lost the connection to the server');
+    }
+  }
+  for (const remote of peers.values()) if (remote.gain)
+    remote.gain.gain.setTargetAtTime(remote.muted ? 0 : voice_volume(distance_to(remote)) * settings.voice_level, audio.currentTime, 0.05);
+}, config.send_interval_ms);
+setInterval(() => { update_voice_links(); draw_players(); update_hud(); }, 1000);
+
+function update_remotes(dt, seconds) {
+  const blend = 1 - Math.exp(-12 * dt);
+  for (const remote of peers.values()) {
+    const body = remote.avatar.root;
+    const before_x = body.position.x, before_z = body.position.z;
+    body.position.lerp(remote.target, blend);
+    animate_walk(remote.avatar, Math.hypot(body.position.x - before_x, body.position.z - before_z) / Math.max(dt, 0.001), dt);
+    body.rotation.y = remote.yaw;
+    const worn = remote.avatar.worn.split(',').filter(Boolean).map(id => item_by_id.get(id).name);
+    remote.label.sprite.visible = settings.name_tags || remote.flexing;
+    set_label(remote.label, remote.flexing && worn.length ? `${remote.name}: ${worn.join(' + ')}` : remote.name, remote.flexing);
+    remote.avatar.outfit.scale.setScalar(remote.flexing ? 1 + 0.06 * Math.sin(seconds * 12) : 1);
+  }
+  if (inventory_open && preview) {
+    preview.avatar.root.rotation.y = seconds * 0.8;
+    preview.view.render(preview.stage, preview.eye);
+  }
+}
+
+// ---- menu ----
+async function enter_game(connect) {
+  profile.name = clean_name(name_input.value);
+  save_profile();
+  note('');
+  document.activeElement?.blur();
+  capture_mouse(); // needs the click that is still being handled
+  if (connect && net.peer) { note('leave this server first'); return; }
+  set_playing(true);
+  if (connect) await connect();
+  update_hud();
+}
+document.getElementById('play').addEventListener('click', () => enter_game(null));
+document.getElementById('create').addEventListener('click', () => enter_game(() =>
+  host_server(document.getElementById('server_name').value, Number(document.getElementById('server_max').value))));
+document.getElementById('leave').addEventListener('click', () => leave_server('you left the server'));
+document.getElementById('refresh').addEventListener('click', refresh_servers);
+addEventListener('pagehide', () => { net.peer?.destroy?.(); directory.peer?.destroy(); });
+
+// ---- settings ----
+const default_settings = { sensitivity: 1, invert_y: false, mic_device: '', voice_level: 1,
+  push_to_talk: false, fov: 75, shadows: true, name_tags: true };
+const settings = { ...default_settings };
+try {
+  const saved = JSON.parse(localStorage.getItem('fountain_town_settings'));
+  for (const key of Object.keys(default_settings)) {
+    const control = document.getElementById(key), value = saved?.[key];
+    if (typeof value !== typeof default_settings[key]) continue;
+    if (typeof value === 'number' && !(value >= Number(control.min) && value <= Number(control.max))) continue;
+    settings[key] = value;
+  }
+} catch {}
+function apply_settings() {
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  sun.castShadow = settings.shadows;
+  update_mic();
+  update_hud();
+}
+function show_settings() {
+  for (const key of Object.keys(default_settings)) {
+    const control = document.getElementById(key);
+    if (control.type === 'checkbox') control.checked = settings[key];
+    else control.value = settings[key];
+  }
+}
+function save_settings() {
+  try { localStorage.setItem('fountain_town_settings', JSON.stringify(settings)); } catch {}
+}
+for (const key of Object.keys(default_settings)) {
+  document.getElementById(key).addEventListener('input', event => {
+    const control = event.target;
+    settings[key] = control.type === 'checkbox' ? control.checked : control.type === 'range' ? Number(control.value) : control.value;
+    save_settings();
+    apply_settings();
+    if (key === 'mic_device') change_mic();
+  });
+}
+document.getElementById('reset_settings').addEventListener('click', () => {
+  Object.assign(settings, default_settings);
+  save_settings();
+  show_settings();
+  apply_settings();
+  change_mic();
+});
+for (const tab of document.querySelectorAll('[data-tab]')) tab.addEventListener('click', () => {
+  for (const other of document.querySelectorAll('[data-tab]')) other.setAttribute('aria-selected', other === tab);
+  for (const page of document.querySelectorAll('[data-page]')) page.hidden = page.dataset.page !== tab.dataset.tab;
+  if (tab.dataset.tab === 'settings') list_mics();
+  if (tab.dataset.tab === 'servers') refresh_servers();
+});
+
+// device names only appear after microphone permission has been given
+async function list_mics() {
+  const select = document.getElementById('mic_device');
+  let devices = [];
+  try { devices = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const inputs = devices.filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+  select.replaceChildren(new Option('Default', ''), ...inputs.map((d, i) => new Option(d.label || `Microphone ${i + 1}`, d.deviceId)));
+  select.value = settings.mic_device;
+  if (select.selectedIndex < 0) select.value = '';
+}
+async function open_mic() {
+  const processing = { echoCancellation: true, noiseSuppression: true };
+  const wanted = settings.mic_device ? { ...processing, deviceId: { exact: settings.mic_device } } : processing;
+  try { return await navigator.mediaDevices.getUserMedia({ audio: wanted }); }
+  catch {
+    // the saved device may be unplugged
+    if (!settings.mic_device) return null;
+    try { return await navigator.mediaDevices.getUserMedia({ audio: processing }); } catch { return null; }
+  }
+}
+// the track is live only when not muted and, with push to talk, while V is held
+function update_mic() {
+  const open = mic_on && (!settings.push_to_talk || keys.has('KeyV'));
+  mic?.getAudioTracks().forEach(track => track.enabled = open);
+}
+async function change_mic() {
+  if (!mic) return;
+  const fresh = await open_mic();
+  if (!fresh) { note('could not open that microphone'); return; }
+  const track = fresh.getAudioTracks()[0];
+  for (const remote of peers.values())
+    for (const sender of remote.call?.peerConnection?.getSenders() ?? [])
+      if (sender.track?.kind === 'audio') await sender.replaceTrack(track).catch(() => note('reconnect to use the new microphone'));
+  mic.getTracks().forEach(old => old.stop());
+  mic = fresh;
+  update_mic();
+}
+
+show_settings();
+apply_settings();
+if (window.claude) note('Servers only work in the hosted version');
+update_hud();
+
+let last_time = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last_time) / 1000, 0.05);
+  last_time = now;
+  if (playing) update_player(dt);
+  update_camera();
+  update_water(now / 1000);
+  update_coins(now / 1000);
+  update_remotes(dt, now / 1000);
+  renderer.render(scene, camera);
+});
+window.game = { net, host_server, join_server, directory, settings, camera, get mic() { return mic; }, player, keys, set_playing, profile, peers, voice_volume, use_item, toggle_inventory, flex, get audio() { return audio; } };
+</script>
+<script>
+  // shows a message if the 3D library or WebGL fails to start
+  addEventListener('load', () => setTimeout(() => {
+    if (!window.game) document.getElementById('status').textContent = 'The game failed to start. Your browser may not support WebGL2, or the 3D library did not load.';
+  }, 4000));
+</script>
+</body>
+</html>
