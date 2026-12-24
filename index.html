@@ -4,7 +4,6 @@
 <head>
 <meta charset="utf-8">
 <title>Fountain Town</title>
-<meta name="claude:search" content="Fountain Town is a small first-person 3D walking game. You explore a low-poly town square with a fountain in the middle, houses, trees, lamps and benches, using keyboard and mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#8fc7ee;font-family:system-ui,sans-serif}
@@ -84,17 +83,13 @@ const config = {
   eye_height: 1.65, radius: 0.35, look_sensitivity: 0.0022,
   town_half_size: 34, fountain_radius: 4.2,
   voice_full_distance: 2, voice_silent_distance: 24,
-  max_players: 101, max_voice_links: 12, send_interval_ms: 66, coin_respawn_s: 20, flex_seconds: 4
+  max_players: 101, max_voice_links: 12, send_interval_ms: 66, flex_seconds: 4
 };
 
-const items = [
-  { id: 'shades', name: 'Shades', cost: 3, slot: 'face' },
-  { id: 'cap', name: 'Red cap', cost: 5, slot: 'head' },
-  { id: 'chain', name: 'Gold chain', cost: 8, slot: 'neck' },
-  { id: 'tophat', name: 'Top hat', cost: 12, slot: 'head' },
-  { id: 'wings', name: 'Wings', cost: 18, slot: 'back' },
-  { id: 'crown', name: 'Crown', cost: 25, slot: 'head' }
-];
+// Items go here. Each is { id, name, slot, build(parent) }, one worn per slot.
+// build() adds meshes to parent: avatar faces -Z, feet at y = 0, head centre at y = 1.6.
+// e.g. { id: 'box_hat', name: 'Box hat', slot: 'head', build: parent => add_mesh(box(0.4, 0.3, 0.4), 0x333333, 0, 1.95, 0, parent) }
+const items = [];
 const shirt_colors = [0xd0704a, 0x4a7bd0, 0x6aa84f, 0x8e5bb5, 0xd4a72c, 0x3fa7a0, 0xc2517a, 0x777f8c];
 const item_by_id = new Map(items.map(item => [item.id, item]));
 
@@ -332,27 +327,16 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// keep position across page updates
-window.claude?.hot?.snapshot(() => ({ x: player.position.x, z: player.position.z, yaw: player.yaw, pitch: player.pitch }));
-function restore(data) {
-  if (!data || !Number.isFinite(data.x)) return;
-  player.position.set(data.x, 0, data.z);
-  player.yaw = data.yaw;
-  player.pitch = data.pitch;
-}
-if (window.claude?.hot?.ready) window.claude.hot.ready(restore); else restore(window.claude?.hot?.data);
 
 // ---- profile and inventory (stored in this browser, so a player can edit it) ----
 const name_input = document.getElementById('name');
 const clean_name = text => (typeof text === 'string' ? text.trim().slice(0, 16) : '') || 'Player';
-const profile = { name: '', coins: 0, owned: [], equipped: [] };
+const profile = { name: '', equipped: [] };
 try {
   const saved = JSON.parse(localStorage.getItem('fountain_town_profile'));
   if (saved) {
     profile.name = typeof saved.name === 'string' ? saved.name.slice(0, 16) : '';
-    if (Number.isSafeInteger(saved.coins) && saved.coins >= 0) profile.coins = saved.coins;
-    if (Array.isArray(saved.owned)) profile.owned = items.map(i => i.id).filter(id => saved.owned.includes(id));
-    profile.equipped = valid_outfit(saved.equipped).filter(id => profile.owned.includes(id));
+    profile.equipped = valid_outfit(saved.equipped);
   }
 } catch {}
 name_input.value = profile.name;
@@ -367,31 +351,6 @@ function valid_outfit(list) {
 }
 
 // ---- avatars: faces -Z, feet at y = 0 ----
-function build_item(id, parent) {
-  const gold = 0xf5c542;
-  if (id === 'shades') add_mesh(box(0.42, 0.09, 0.06), 0x111111, 0, 1.62, -0.25, parent);
-  if (id === 'cap') {
-    add_mesh(cylinder(0.27, 0.27, 0.16), 0xc0392b, 0, 1.85, 0, parent);
-    add_mesh(box(0.3, 0.04, 0.25), 0xc0392b, 0, 1.79, -0.33, parent);
-  }
-  if (id === 'tophat') {
-    add_mesh(cylinder(0.36, 0.36, 0.05), 0x161616, 0, 1.82, 0, parent);
-    add_mesh(cylinder(0.23, 0.23, 0.45), 0x161616, 0, 2.06, 0, parent);
-  }
-  if (id === 'crown') {
-    add_mesh(cylinder(0.25, 0.25, 0.12), gold, 0, 1.85, 0, parent);
-    for (let i = 0; i < 6; i++)
-      add_mesh(new THREE.ConeGeometry(0.06, 0.16, 6), gold, Math.cos(i * Math.PI / 3) * 0.2, 1.98, Math.sin(i * Math.PI / 3) * 0.2, parent);
-  }
-  if (id === 'chain') {
-    const chain = add_mesh(new THREE.TorusGeometry(0.23, 0.035, 8, 28), gold, 0, 1.26, -0.11, parent);
-    chain.rotation.x = -1.1;
-  }
-  if (id === 'wings') for (const side of [-1, 1]) {
-    const wing = add_mesh(box(0.75, 0.55, 0.04), 0xf4f7ff, side * 0.55, 1.2, 0.36, parent);
-    wing.rotation.z = side * 0.35;
-  }
-}
 function make_avatar(color) {
   const root = new THREE.Group();
   const skin = 0xe0ac82, trousers = 0x3b4a63;
@@ -430,7 +389,7 @@ function dress(avatar, ids) {
   avatar.worn = ids.join();
   avatar.outfit.traverse(node => node.geometry?.dispose());
   avatar.outfit.clear();
-  for (const id of ids) build_item(id, avatar.outfit);
+  for (const id of ids) item_by_id.get(id).build(avatar.outfit);
 }
 function make_label() {
   const surface = document.createElement('canvas');
@@ -457,28 +416,6 @@ function set_label(label, text, flexing) {
   label.texture.needsUpdate = true;
 }
 
-// ---- coins ----
-const coin_spots = [[0,7],[7,0],[-7,0],[0,-7],[0,26],[0,-26],[26,0],[-26,0],[17,11],[-17,11],[17,-11],[-17,-11],[30,18],[-30,18],[30,-18],[-30,-18],[11,29],[-11,29],[11,-29],[-11,-29]];
-const coins = coin_spots.map(([x, z]) => {
-  const mesh = add_mesh(cylinder(0.3, 0.3, 0.07), 0xf5c542, x, 0.8, z);
-  mesh.rotation.x = Math.PI / 2;
-  return { mesh, ready_at: 0 };
-});
-function update_coins(seconds) {
-  for (const coin of coins) {
-    coin.mesh.visible = seconds >= coin.ready_at;
-    coin.mesh.rotation.z = seconds * 2;
-    if (!playing || !coin.mesh.visible) continue;
-    if (Math.hypot(coin.mesh.position.x - player.position.x, coin.mesh.position.z - player.position.z) < 0.8) {
-      coin.ready_at = seconds + config.coin_respawn_s;
-      profile.coins++;
-      save_profile();
-      update_hud();
-      if (inventory_open) draw_inventory();
-    }
-  }
-}
-
 // ---- inventory panel with a turning preview of your character ----
 const inventory = document.getElementById('inventory');
 let inventory_open = false, preview = null;
@@ -499,16 +436,14 @@ function draw_inventory() {
   ensure_preview();
   dress(preview.avatar, profile.equipped);
   const title = document.createElement('div');
-  title.textContent = `Inventory · ${profile.coins} coins`;
+  title.textContent = items.length ? 'Inventory' : 'Inventory · no items yet';
   const rows = items.map(item => {
     const row = document.createElement('div');
     row.className = 'row';
     const label = document.createElement('span');
-    const owned = profile.owned.includes(item.id), worn = profile.equipped.includes(item.id);
-    label.textContent = owned ? item.name : `${item.name} (${item.cost})`;
+    label.textContent = item.name;
     const button = document.createElement('button');
-    button.textContent = worn ? 'Take off' : owned ? 'Wear' : 'Unlock';
-    button.disabled = !owned && profile.coins < item.cost;
+    button.textContent = profile.equipped.includes(item.id) ? 'Take off' : 'Wear';
     button.addEventListener('click', () => use_item(item.id));
     row.append(label, button);
     return row;
@@ -516,17 +451,11 @@ function draw_inventory() {
   inventory.replaceChildren(title, preview.view.domElement, ...rows);
 }
 function use_item(id) {
-  const item = item_by_id.get(id);
-  if (!profile.owned.includes(id)) {
-    if (profile.coins < item.cost) return;
-    profile.coins -= item.cost;
-    profile.owned.push(id);
-  }
+  if (!item_by_id.has(id)) return;
   profile.equipped = profile.equipped.includes(id)
     ? profile.equipped.filter(other => other !== id)
     : valid_outfit([...profile.equipped, id]);
   save_profile();
-  update_hud();
   draw_inventory();
 }
 function close_inventory() {
@@ -557,7 +486,7 @@ function update_hud() {
   const voice = !net.peer ? 'solo' : !mic ? 'no microphone' : !mic_on ? 'mic muted (M)' : settings.push_to_talk ? 'hold V to talk' : 'mic ON (M)';
   const server = net.server_name ? ` · ${net.server_name} ${peers.size + 1}/${net.max}` : '';
   document.getElementById('hint').textContent =
-    `Coins ${profile.coins} · I: inventory · F: flex · Esc: menu · ${voice}${server}${voice_note ? ' · ' + voice_note : ''}`;
+    `I: inventory · F: flex · Esc: menu · ${voice}${server}${voice_note ? ' · ' + voice_note : ''}`;
 }
 const note = text => { voice_note = text; update_hud(); status_line.textContent = text; };
 function flex() {
@@ -1033,7 +962,6 @@ async function change_mic() {
 
 show_settings();
 apply_settings();
-if (window.claude) note('Servers only work in the hosted version');
 update_hud();
 
 let last_time = performance.now();
@@ -1043,7 +971,6 @@ renderer.setAnimationLoop(now => {
   if (playing) update_player(dt);
   update_camera();
   update_water(now / 1000);
-  update_coins(now / 1000);
   update_remotes(dt, now / 1000);
   renderer.render(scene, camera);
 });
